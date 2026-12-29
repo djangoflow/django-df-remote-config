@@ -1,3 +1,8 @@
+PART_DEFAULTS: dict[str, dict] = {
+    "legal": {"terms_of_service": "", "privacy_policy": ""},
+    "app_launch": {"app_version": {"required": "0.0.0", "latest": "0.0.0"}},
+}
+
 PART_SCHEMAS: dict[str, dict] = {
     "legal": {
         "type": "object",

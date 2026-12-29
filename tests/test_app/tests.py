@@ -1,9 +1,77 @@
 import pytest
+from django.test import Client
+from django.urls import reverse
 from rest_framework.test import APIClient
 
 from df_remote_config.models import ConfigAttribute, ConfigPart
+from df_remote_config.settings import api_settings
 
 pytestmark = pytest.mark.django_db
+
+
+def test_new_legal_part_uses_schema_defaults(client: APIClient) -> None:
+    ConfigPart.objects.create(name="legal")
+
+    response = client.get("/api/v1/remote-config/?part=legal")
+
+    assert response.json()["part"] == {"terms_of_service": "", "privacy_policy": ""}
+
+
+def test_admin_adds_legal_part_with_defaults(admin_client: Client) -> None:
+    response = admin_client.post(
+        reverse("admin:df_remote_config_configpart_add"),
+        {"name": "legal", "sequence": 1000},
+    )
+
+    assert response.status_code == 302
+    assert ConfigPart.objects.get().json == {
+        "terms_of_service": "",
+        "privacy_policy": "",
+    }
+
+
+def test_app_launch_defaults_are_independent() -> None:
+    first = ConfigPart.objects.create(name="app_launch")
+    second = ConfigPart.objects.create(name="app_launch")
+
+    first.json["app_version"]["latest"] = "1.2.0"
+    assert second.json == {"app_version": {"required": "0.0.0", "latest": "0.0.0"}}
+
+
+def test_custom_schema_does_not_inherit_built_in_defaults(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(
+        api_settings.PARTS["legal"], "SCHEMA", "df_remote_config.schema.DEFAULT_SCHEMA"
+    )
+    assert ConfigPart.objects.create(name="legal").json == {}
+
+
+def test_explicit_empty_json_and_later_edits_are_preserved() -> None:
+    part = ConfigPart.objects.create(name="legal", json={})
+    part.refresh_from_db()
+    assert part.json == {}
+
+    part = ConfigPart.objects.create(name="legal")
+    part.json = {}
+    part.save()
+    part.refresh_from_db()
+    assert part.json == {}
+
+
+def test_defaults_follow_a_name_set_before_save() -> None:
+    part = ConfigPart()
+    part.name = "legal"
+    part.save()
+    assert part.json == {"terms_of_service": "", "privacy_policy": ""}
+
+
+def test_json_assigned_before_first_save_takes_precedence() -> None:
+    part = ConfigPart()
+    part.name = "legal"
+    part.json = {}
+    part.save()
+    assert part.json == {}
 
 
 def test_remote_config_returns_200(client: APIClient) -> None:
